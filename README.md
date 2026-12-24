@@ -1,6 +1,6 @@
 # MusicXML to MIDI Converter
 
-Converts MusicXML files (`.musicxml`, `.xml`, `.mxl`) to MIDI with [music21](https://music21.org/). Give it one file, or a folder to convert everything inside it.
+Converts MusicXML files (`.musicxml`, `.xml`, `.mxl`) to MIDI. Give it one file, or a folder to convert everything inside it. It uses [music21](https://music21.org/) to read the scores.
 
 ## Install
 
@@ -21,14 +21,28 @@ python convert.py input output_dir
 | Option | |
 | --- | --- |
 | `--merge` | Put all parts in a single track. By default each part is its own track, so dragging the file into a DAW such as Ableton gives you one clip per part. |
+| `--no-repeats` | Play the score straight through, ignoring repeats and jumps. |
+| `--skip-existing` | Skip files whose MIDI file is already there, to resume a batch. Without it, they are overwritten. |
 | `--jobs N` | How many files to convert at the same time. The default is one per CPU core. |
+| `--timeout MIN` | Give up on a file after this many minutes. The default is 10. |
 | `--verbose` | Print each file as it is converted. |
 
 ## What to expect
 
-- Tempo changes apply to every part, and transposing instruments (clarinet in B♭, horn in F) come out at the pitch they sound.
-- Repeats are played out. If a score's repeat marks don't make sense, it is played straight through and you get a warning.
-- Each part gets its own MIDI channel, and drums use channel 10. MIDI has only 16 channels, so in scores with more parts than that, some parts share one.
+**Played**
+- Repeats, first and second endings, D.C., D.S., Coda and Fine. If the marks don't make sense, the score is played straight through and you get a warning.
+- Tempo changes, which apply to every part, and dynamics (but not gradual ones like a crescendo).
+- Transposing instruments, such as clarinet in B♭, at the pitch they sound.
+- Drum kits, with the right sound for each drum if the file says which it is.
+- Grace notes, just before the note they lead to.
+- Quarter-tones and other microtones, as pitch bends.
+
+**Not played**
+- Chord symbols (C7, Dm).
+- Trills, tremolos, arpeggios and other ornaments. You get the written note.
+
+**Good to know**
+- Each part gets its own MIDI channel, and drums use channel 10. MIDI has only 16 channels, so in larger scores some parts share one.
 - If two files differ only by extension, like `song.xml` and `song.mxl`, the output is `song.xml.mid` and `song.mxl.mid`.
 - A file that can't be read is reported and skipped. The exit code is 1 if any file failed.
 

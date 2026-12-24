@@ -43,6 +43,7 @@ python convert.py input output_dir
 
 **Good to know**
 - Each part gets its own MIDI channel, and drums use channel 10. MIDI has only 16 channels, so in larger scores some parts share one.
+- Some scores have measures with more beats than their time signature allows. In a cadenza that is intended, so the measure is played in full. If only one voice runs over, it is usually a mistake in the file, so the measure keeps its normal length and the following music stays on time. Either way, a warning names the measures so you can check them.
 - If two files differ only by extension, like `song.xml` and `song.mxl`, the output is `song.xml.mid` and `song.mxl.mid`.
 - A file that can't be read is reported and skipped. The exit code is 1 if any file failed.
 

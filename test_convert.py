@@ -101,10 +101,12 @@ class Track:
         self.end = now
 
 
-def convert(tmp_path, *parts, sounds=None, expected_warning=None, **options):
+def convert(tmp_path, *parts, sounds=None, problem=None, **options):
     """Convert the parts. Returns the tempo track, then the other tracks."""
     write_score(tmp_path / "in.musicxml", *parts, sounds=sounds)
-    assert convert_file(tmp_path / "in.musicxml", tmp_path / "out.mid", **options) == expected_warning
+    problems = convert_file(tmp_path / "in.musicxml", tmp_path / "out.mid", **options)
+    assert len(problems) == (1 if problem else 0)
+    assert not problem or problem in problems[0]
     result = midi.MidiFile()
     result.open(tmp_path / "out.mid")
     result.read()
@@ -214,6 +216,26 @@ def test_parts_stay_together_after_a_short_measure(tmp_path):
     assert first.notes[3] == second.notes[4] == (4, 60, 1)
 
 
+def test_voice_with_too_many_notes_does_not_delay_the_rest(tmp_path):
+    back = "<backup><duration>4</duration></backup>"
+    voices = note("C4", 4, "<voice>1</voice>") + back + note("E4", 6, "<voice>2</voice>")
+    _, first, second = convert(tmp_path, part(voices, BAR), part(BAR, BAR), problem="time signature in measure 1,")
+    assert first.notes[2] == second.notes[4] == (4, 60, 1)
+
+
+def test_stepping_back_too_far(tmp_path):
+    steps = "<backup><duration>100</duration></backup><forward><duration>50</duration></forward>"
+    steps += "<forward><duration>47</duration></forward>"
+    _, track = convert(tmp_path, part(BAR + steps + note("E4")))
+    assert track.notes[1:3] == [(1, 60, 1), (1, 64, 1)]
+
+
+def test_cadenza_is_played_in_full(tmp_path):
+    rest = "<note><rest/><duration>7</duration></note>"
+    _, right, left = convert(tmp_path, part(note() * 7, BAR), part(rest, BAR), problem="measure 1 longer than")
+    assert right.notes[7] == left.notes[0] == (7, 60, 1)
+
+
 def test_closing_rest_is_kept(tmp_path):
     _, track = convert(tmp_path, part(note() + "<note><rest/><duration>3</duration></note>"))
     assert track.end == 4
@@ -281,7 +303,7 @@ def test_a_file_that_hangs_is_given_up(tmp_path, monkeypatch):
 def test_bad_repeats_play_straight_through(tmp_path):
     # The first ending has no repeat sign, so the second would never be played
     _, track = convert(tmp_path, part(BAR, ending("1") + BAR, ending("2") + BAR),
-                       expected_warning="repeats could not be followed, so the music is played straight through")
+                       problem="repeats could not be followed")
     assert track.pitches == [60] * 12
 
 

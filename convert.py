@@ -59,6 +59,23 @@ class MeasureParser(xmlToM21.MeasureParser):
             result.written_length = opFrac(float(length) / self.divisions)
         return result
 
+    # Some files step back to before the measure and then forward again. music21 stops at the start
+    # when stepping back, so without this it would end up too far forward.
+    before_start = 0
+
+    def xmlBackup(self, mxBackup):
+        length = float(mxBackup.findtext("duration") or 0)
+        self.before_start += max(length - self.offsetMeasureNote * self.divisions, 0)
+        super().xmlBackup(mxBackup)
+
+    def xmlForward(self, mxForward):
+        length = float(mxForward.findtext("duration") or 0)
+        ignored = min(length, self.before_start)
+        self.before_start -= ignored
+        if length > ignored:
+            mxForward.find("duration").text = str(length - ignored)
+            super().xmlForward(mxForward)
+
     def xmlHarmony(self, mxHarmony):
         """Skip chord symbols. They are for the player to improvise on."""
 
@@ -273,10 +290,49 @@ def zip_measures(parts):
     return [[part[i] for part in parts if i < len(part)] for i in range(max(map(len, parts)))]
 
 
-def measure_length(measure):
-    """Return the length of the notes and rests. measure.quarterLength can count text as well."""
-    return max((opFrac(n.getOffsetInHierarchy(measure) + getattr(n, "written_length", n.quarterLength))
-                for n in measure[note.GeneralNote]), default=0)
+def voice_lengths(measure):
+    """List how long the notes and rests of each voice last. measure.quarterLength can count text as well."""
+    result = []
+    for voice in [measure, *measure.voices]:
+        base = 0 if voice is measure else voice.offset
+        ends = [opFrac(base + n.offset + getattr(n, "written_length", n.quarterLength)) for n in voice.notesAndRests]
+        if ends:
+            result.append(max(ends))
+    return result
+
+
+def measure_lengths(columns):
+    """Choose the length of each measure, the same for every part. Returns the lengths and warnings.
+
+    Some measures hold more than their time signature allows. In a cadenza, every part fills the
+    extra time. If not, a voice has too many notes by mistake, and must not delay all that follows.
+    """
+    lengths, cut, long = [], [], []
+    for measures in columns:
+        usual = max(measure.barDuration.quarterLength for measure in measures)
+        parts = [voices for voices in map(voice_lengths, measures) if voices]
+        length = max(map(max, parts), default=0) or usual
+        if length > usual:
+            on_time = sum(voices[0] == usual for voices in parts)  # the main voice comes first
+            is_mistake = 2 * on_time >= len(parts) or all(usual in voices for voices in parts)
+            (cut if is_mistake else long).append(measures[0].measureNumberWithSuffix())
+            if is_mistake:
+                length = usual
+        lengths.append(length)
+
+    problems = []
+    if cut:
+        problems.append(f"too many notes for the time signature in {name_measures(cut)}, "
+                        "so some notes there overlap the next measure")
+    if long:
+        problems.append(f"{name_measures(long)} longer than the time signature, played in full. "
+                        "If that is not a cadenza, the music after it is late")
+    return lengths, problems
+
+
+def name_measures(numbers):
+    more = f" and {len(numbers) - 5} more" if len(numbers) > 5 else ""
+    return f"measure{'s' if len(numbers) > 1 else ''} {', '.join(numbers[:5])}{more}"
 
 
 def read_changes(columns):
@@ -487,7 +543,7 @@ def midi_track(events, name, end):
 
 
 def convert_file(source, target, merge=False, repeats=True):
-    """Convert one file. Returns a warning message, or None."""
+    """Convert one file. Returns a list of warnings."""
     score, xml = read_score(source)
     if not score[note.GeneralNote]:
         raise ValueError("no notes or rests found")
@@ -496,17 +552,15 @@ def convert_file(source, target, merge=False, repeats=True):
     columns = zip_measures(parts)
     share_dynamics(parts)
 
-    warning = None
+    # Every part takes the same time for a measure, even if some have too few or too many notes.
+    lengths, problems = measure_lengths(columns)
     order = range(len(columns))
     if repeats:
         order = playing_order(read_marks(xml))
         if set(order) != set(range(len(columns))):
             order = range(len(columns))
-            warning = "repeats could not be followed, so the music is played straight through"
+            problems.append("repeats could not be followed, so the music is played straight through")
 
-    # Every part takes the same time for a measure, even if some have too few or too many notes.
-    lengths = [max(map(measure_length, measures)) or measures[0].barDuration.quarterLength
-               for measures in columns]
     starts = [0]
     for i in order:
         starts.append(opFrac(starts[-1] + lengths[i]))
@@ -536,7 +590,7 @@ def convert_file(source, target, merge=False, repeats=True):
     unfinished = target.with_name(target.name + ".part")  # so that an interruption can't leave half a file
     unfinished.write_bytes(header + b"".join(tracks))
     unfinished.replace(target)
-    return warning
+    return problems
 
 
 def set_up_worker():
@@ -609,13 +663,13 @@ def main():
     workers = min(args.jobs, len(jobs), 61)  # 61 is the limit on Windows
     for (source, target), future in run(jobs, args.timeout, (args.merge, not args.no_repeats), workers):
         try:
-            warning = future.result()
+            problems = future.result()
         except Exception as error:
             failed += 1
             print(f"Error: {source}: {str(error) or type(error).__name__}", file=sys.stderr)
             continue
-        if warning:
-            print(f"Warning: {source}: {warning}", file=sys.stderr)
+        for problem in problems:
+            print(f"Warning: {source}: {problem}", file=sys.stderr)
         if args.verbose:
             print(f"{source} -> {target}")
 

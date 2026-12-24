@@ -1,8 +1,40 @@
-Simple converter script for MusicXML files to midi files. 
+# MusicXML to MIDI Converter
 
-Requires music21, which runs on python 3.10+
-https://web.mit.edu/music21/doc/usersGuide/usersGuide_01_installing.html
+Converts MusicXML files (`.musicxml`, `.xml`, `.mxl`) to MIDI with [music21](https://music21.org/). Give it one file, or a folder to convert everything inside it.
 
-run with `python convert.py input_dir output_dir` with optional flag `--verbose` for print statements.
+## Install
 
-Right now, if your input xml file has multiple parts/voices, this will be preserved in the output midi file, so when you drag it into ableton for instance each voice will appear as a separate clip. I don't have a reason to change this behavior currently but if people end up using this I can look into an option to combine this.
+Needs Python 3.10 or newer.
+
+```bash
+pip install -r requirements.txt
+```
+
+## Use
+
+```bash
+python convert.py input output_dir
+```
+
+`input` is a file or a folder. Subfolders are searched too, and `output_dir` keeps the same folder structure.
+
+| Option | |
+| --- | --- |
+| `--merge` | Put all parts in a single track. By default each part is its own track, so dragging the file into a DAW such as Ableton gives you one clip per part. |
+| `--jobs N` | How many files to convert at the same time. The default is one per CPU core. |
+| `--verbose` | Print each file as it is converted. |
+
+## What to expect
+
+- Tempo changes apply to every part, and transposing instruments (clarinet in B♭, horn in F) come out at the pitch they sound.
+- Repeats are played out. If a score's repeat marks don't make sense, it is played straight through and you get a warning.
+- Each part gets its own MIDI channel, and drums use channel 10. MIDI has only 16 channels, so in scores with more parts than that, some parts share one.
+- If two files differ only by extension, like `song.xml` and `song.mxl`, the output is `song.xml.mid` and `song.mxl.mid`.
+- A file that can't be read is reported and skipped. The exit code is 1 if any file failed.
+
+## Tests
+
+```bash
+pip install pytest
+pytest
+```
